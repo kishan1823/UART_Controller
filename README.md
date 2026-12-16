@@ -1,37 +1,69 @@
 # UART Controller in Verilog
 
-A parameterized UART controller with transmitter, receiver, baud-rate generator,
-parity generation/checking, and a loopback simulation testbench.
+A parameterized UART controller implemented in Verilog HDL. The project contains a baud-rate tick generator, UART transmitter, UART receiver, parity generation/checking logic, and simulation testbenches.
+
+The default top-level configuration is **50 MHz clock, 9600 baud, 8 data bits, even parity, and 1 stop bit (8E1)**.
+
+## Project status
+
+- RTL simulation: completed for the test scenarios listed in the verification section.
+- Simulator: Icarus Verilog 12.0.
+- Waveform viewer: GTKWave 3.3.116.
+- Verification: directed simulation testbenches using `make run`.
+- This is an educational RTL project, not production-qualified UART IP.
 
 ## Features
 
-- 8-bit UART data path (parameterized)
-- 1 stop bit
+- Parameterized clock frequency, baud rate, and data width.
+- UART TX and RX.
+- LSB-first serial data transmission.
 - Configurable parity:
   - `PARITY_MODE = 0`: no parity (8N1)
   - `PARITY_MODE = 1`: even parity (8E1)
   - `PARITY_MODE = 2`: odd parity (8O1)
-- Parameterized clock frequency and baud rate
-- TX busy and completion indicators
-- RX valid, busy, parity-error, and framing-error indicators
-- Two-flop synchronizer on asynchronous RX input
-- Icarus Verilog and GTKWave support
+- TX status: `tx_busy`, `tx_done`.
+- RX status: `rx_busy`, `rx_valid`.
+- RX parity and framing error indicators.
+- Two-flop synchronizer on the asynchronous RX input.
+- Loopback integration test.
 
 ## Default configuration
 
-| Parameter | Value |
+| Parameter | Default |
 |---|---:|
-| Clock | 50 MHz |
-| Baud rate | 9600 |
-| Data bits | 8 |
-| Parity | Even |
+| `CLK_FREQ` | 50,000,000 Hz |
+| `BAUD_RATE` | 9,600 baud |
+| `DATA_WIDTH` | 8 |
+| `PARITY_MODE` | `2'd1` (even) |
 | Stop bits | 1 |
-| Frame | 8E1 |
+| Frame format | 8E1 |
 
-The integer divider is `CLK_FREQ / BAUD_RATE`. At 50 MHz and 9600 baud,
-the divider is 5208, giving a small baud-rate approximation error.
+The baud generator uses an integer divider:
 
-## Directory structure
+```text
+DIVISOR = CLK_FREQ / BAUD_RATE
+```
+
+For the default values, the integer divisor is 5208. The generated `baud_tick` is a one-system-clock-cycle enable pulse; it is not a separately generated clock.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    CLK[System clock and reset] --> BG[Baud tick generator]
+    BG --> TX[UART transmitter]
+    TX --> SERIAL[TX serial output]
+    SERIAL -. external loopback / serial link .-> RXIN[RX serial input]
+    RXIN --> SYNC[Two-flop synchronizer]
+    SYNC --> RX[UART receiver]
+    TX --> TXS[TX busy / done]
+    RX --> RXS[RX data / valid]
+    RX --> ERR[Parity / framing errors]
+    PAR[Parity generation and checking] --- TX
+    PAR --- RX
+```
+
+## Repository structure
 
 ```text
 UART_Controller/
@@ -42,64 +74,173 @@ UART_Controller/
 │   ├── uart_rx.v
 │   └── uart_top.v
 ├── TB/
+│   ├── tb_baud_gen.v
+│   ├── tb_uart_parity.v
+│   ├── tb_uart_tx.v
+│   ├── tb_uart_rx.v
+│   ├── tb_uart_error.v
 │   └── tb_uart_top.v
 ├── SIM/
-├── README.md
-└── Makefile
+│   ├── waveforms/
+│   └── screenshots/
+├── .gitignore
+├── Makefile
+└── README.md
 ```
 
-## Run simulation
+## RTL module descriptions
 
-From the repository root:
+| Module | Responsibility |
+|---|---|
+| `baud_gen` | Generates a one-cycle baud enable pulse from the system clock. |
+| `uart_parity` | Generates even/odd parity and compares received parity. |
+| `uart_tx` | Serializes a data word, LSB first, with start, optional parity, and stop bits. |
+| `uart_rx` | Synchronizes and samples the serial input, reconstructs the data word, and checks parity/stop bit. |
+| `uart_top` | Integrates the baud generator, TX, and RX. |
+
+## Tools
+
+| Tool | Version used |
+|---|---|
+| Icarus Verilog | 12.0 |
+| GTKWave | 3.3.116 |
+| Make | Used to run the project Makefile |
+| Verilog | RTL and testbench source |
+
+## Run the simulations
+
+Run commands from the repository root.
+
+Run the complete test suite:
 
 ```bash
 make run
 ```
 
-Or compile and run manually:
+Run individual test groups:
 
 ```bash
-mkdir -p SIM
-iverilog -g2012 -s tb_uart_top -o SIM/uart_sim \
-  RTL/baud_gen.v RTL/uart_parity.v RTL/uart_tx.v \
-  RTL/uart_rx.v RTL/uart_top.v TB/tb_uart_top.v
-vvp SIM/uart_sim
+make run-baud
+make run-parity
+make run-tx-even
+make run-tx-odd
+make run-tx-none
+make run-rx-even
+make run-rx-odd
+make run-rx-none
+make run-errors
+make run-top
 ```
 
-Open the waveform:
+The Makefile compiles the selected testbench with Icarus Verilog and executes it with `vvp`. Simulation executables and VCD files are written under `SIM/`.
+
+To open a waveform, for example:
 
 ```bash
-gtkwave SIM/uart_top.vcd
+gtkwave SIM/waveforms/uart_top.vcd
 ```
 
-## Top-level interface
+The TX and RX mode-specific testbenches currently write to a common VCD filename (`SIM/tb_uart_tx.vcd` and `SIM/tb_uart_rx.vcd`). Save or rename each VCD after running a mode if you want to preserve all mode-specific waveforms.
 
-- `tx_start`, `tx_data`: request a transmit frame
-- `tx`, `tx_busy`, `tx_done`: transmitter interface
-- `rx`: asynchronous serial input
-- `rx_data`, `rx_valid`, `rx_busy`: receiver interface
-- `parity_error`: one-clock-cycle pulse when received parity is incorrect
-- `framing_error`: one-clock-cycle pulse when the sampled stop bit is LOW
+## Verification results
 
-For a loopback test, connect `tx` to `rx`.
+The following results are from the submitted `make run` terminal output.
 
-## Important design notes / limitations
+| Testbench / invocation | Scenario checked | Result |
+|---|---|---|
+| `tb_baud_gen` | Tick pulse width and interval using a reduced 16-clock divider | PASS |
+| `tb_uart_parity` | Even and odd parity generation/comparison for all 256 8-bit values | PASS |
+| `tb_uart_parity` | No-parity mode disables parity error | PASS |
+| `tb_uart_tx` | Even parity frame | PASS |
+| `tb_uart_tx` | Odd parity frame | PASS |
+| `tb_uart_tx` | No-parity frame | PASS |
+| `tb_uart_rx` | Receives `0xB2` in even parity mode | PASS |
+| `tb_uart_rx` | Receives `0xB2` in odd parity mode | PASS |
+| `tb_uart_rx` | Receives `0xB2` in no-parity mode | PASS |
+| `tb_uart_error` | Incorrect parity is detected/rejected | PASS |
+| `tb_uart_error` | LOW stop bit produces framing error | PASS |
+| `tb_uart_top` | Default 50 MHz / 9600 baud even-parity loopback receives `0xB2` | PASS |
 
-- This is an educational RTL implementation, not a production-certified UART IP.
-- The receiver uses a two-flop synchronizer and center sampling based on an
-  integer clocks-per-bit count. It does not implement 16x oversampling,
-  fractional baud generation, configurable stop-bit count, or break detection.
-- `rx_valid`, `parity_error`, `framing_error`, and `tx_done` are pulse outputs.
-- The transmitter accepts `tx_start` only in IDLE; requests while busy are ignored.
-- The receiver reports `rx_valid` only when the stop bit is HIGH and parity is
-  correct (or parity is disabled).
-- A real system should verify clock tolerance, reset strategy, metastability
-  constraints, and timing across the intended operating range.
+The submitted run completed all Makefile targets without a reported compile or simulation failure. The terminal output contained 11 `PASS` messages across the testbench runs.
 
-## Suggested future improvements
+### Verification scope and limitations
 
-1. Add directed tests for parity-error and framing-error detection.
-2. Add reset-during-transmission and busy-request tests.
-3. Add 16x oversampling and a fractional baud-rate generator.
+These are directed RTL simulations, not formal verification or exhaustive protocol qualification. The testbenches cover the scenarios listed above. They do not currently demonstrate all corner cases, including reset during an active frame, start requests while TX is busy, back-to-back traffic, false-start glitches, clock mismatch tolerance, or all possible timing offsets.
+
+## Waveform evidence
+
+Screenshots are stored in `SIM/screenshots/`.
+
+### Top-level loopback
+
+![UART top-level loopback waveform](SIM/screenshots/UART_Top.png)
+
+### Baud tick generation
+
+![Baud generator waveform](SIM/screenshots/BAUD_Genrator.png)
+
+### Transmitter
+
+![UART TX even parity waveform](SIM/screenshots/UART_TX_Even.png)
+
+![UART TX no parity waveform](SIM/screenshots/UART_TX_None.png)
+
+### Receiver
+
+![UART RX even parity waveform](SIM/screenshots/UART_RX_Even.png)
+
+![UART RX odd parity waveform](SIM/screenshots/UART_RX_Odd.png)
+
+### Parity generation and checking
+
+![Parity checker waveform](SIM/screenshots/Parity_Checker.png)
+
+### Error detection
+
+![UART parity and framing error waveform](SIM/screenshots/UART_Error.png)
+
+Note: the current screenshot set includes TX even/no-parity and RX even/odd examples. The terminal test results also show TX odd and RX no-parity tests passing; their separate screenshots are not included in this set.
+
+## Interface summary
+
+### Transmitter
+
+- `tx_start`: requests a transmission; sampled when the transmitter is idle.
+- `tx_data`: parallel data word to transmit.
+- `tx`: serial output; idle and stop level is HIGH.
+- `tx_busy`: indicates that the transmitter is not idle.
+- `tx_done`: one-clock-cycle completion pulse.
+
+### Receiver
+
+- `rx`: asynchronous serial input.
+- `rx_data`: most recently accepted parallel data word.
+- `rx_valid`: one-clock-cycle pulse when a frame is accepted.
+- `rx_busy`: indicates that the receiver is processing a frame.
+- `parity_error`: one-clock-cycle pulse when received parity is incorrect.
+- `framing_error`: one-clock-cycle pulse when the sampled stop bit is LOW.
+
+## Design limitations
+
+- The receiver uses a two-flop synchronizer and integer-count center sampling; it does not implement 16x oversampling.
+- Baud generation uses integer division, not a fractional divider.
+- The design supports one stop bit; configurable stop-bit counts are not implemented.
+- Break detection and advanced noise/glitch filtering are not implemented.
+- The TX accepts `tx_start` while in IDLE; requests while busy are not queued.
+- The design has not been synthesized or timing-closed for a target FPGA/ASIC in this project.
+
+## Possible future improvements
+
+1. Add reset-during-frame, busy-start, back-to-back, and false-start tests.
+2. Add oversampling and improved baud-rate error handling.
+3. Add configurable stop-bit count and break detection.
 4. Add SystemVerilog assertions and constrained-random verification.
-5. Run synthesis and timing analysis with an open-source RTL-to-GDS flow.
+5. Run synthesis and timing analysis for a selected FPGA or open-source ASIC flow.
+
+## Author
+
+**Kishan**
+
+## License
+
+No license has been specified. Add a license file if you intend to define reuse and distribution permissions.

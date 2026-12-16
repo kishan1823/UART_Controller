@@ -1,0 +1,50 @@
+
+# ==========================================
+# UART Controller - Git Ignore Configuration
+# ==========================================
+
+# Icarus Verilog compiled simulation executables
+SIM/tb_baud_gen
+SIM/tb_uart_parity
+SIM/tb_uart_tx_*
+SIM/tb_uart_rx_*
+SIM/tb_uart_error
+SIM/uart_sim
+
+# Compiled simulation output
+*.vvp
+*.out
+
+# Temporary waveform files (outside SIM)
+*.vcd
+
+# Keep documented simulation waveforms in SIM
+!SIM/*.vcd
+!SIM/waveforms/
+!SIM/waveforms/*.vcd
+
+# Temporary log files
+*.log
+*.tmp
+
+# Editor and IDE files
+.vscode/
+*.swp
+*.swo
+*~
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Backup files
+*.bak
+*.old
+
+# Ignore generated VCD files in SIM root
+SIM/*.vcd
+
+# Keep curated waveform evidence
+!SIM/waveforms/
+!SIM/waveforms/*.vcd
