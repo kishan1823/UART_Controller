@@ -132,7 +132,7 @@ make run-errors
 make run-top
 ```
 
-The Makefile compiles the selected testbench with Icarus Verilog and executes it with `vvp`. Simulation executables and VCD files are written under `SIM/`.
+The Makefile compiles the selected testbench with Icarus Verilog and executes it with `vvp`. Simulation executables and VCD files are written under `SIM/waveforms/`.
 
 To open a waveform, for example:
 
